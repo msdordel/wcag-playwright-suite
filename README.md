@@ -159,10 +159,10 @@ when a modal closes.
 | Layer | Folder | What it proves | Key SCs |
 |---|---|---|---|
 | 1. Rule scan | `tests/automated` | axe-core on every page **and UI state** in `data/pages.ts` | 1.1.1, 1.4.3, 2.5.8, 4.1.2 … |
-| 2. Keyboard | `tests/keyboard` | Tab through every page: reachability, traps, visible and unobscured focus, no change on focus, tab-order snapshot, skip link | 2.1.1, 2.1.2, 2.4.1, 2.4.3, 2.4.7, 2.4.11, 3.2.1 |
+| 2. Keyboard | `tests/keyboard` | Tab through every page: reachability, traps, visible and unobscured focus, no change on focus, tab-order snapshot, skip link. Flags for review: positive tabindex, and elements with click listeners that can't take focus (Chromium) | 2.1.1, 2.1.2, 2.4.1, 2.4.3, 2.4.7, 2.4.11, 3.2.1 |
 | 3. Adaptation | `tests/adaptation` | 320px reflow, 200% zoom, text-spacing override, orientation | 1.3.4, 1.4.4, 1.4.10, 1.4.12 |
-| 4. Semantics | `tests/semantics` | Descriptive titles, lang, landmarks, consistent navigation; **meaningful names** (no placeholders, filename alts, or "decorative" alts) | 1.1.1, 2.4.2, 2.4.6, 3.1.1, 3.2.3 |
-| 4b. Screen reader (simulated) | `tests/screen-reader` | What a listener would hear on every page and UI state: headings, landmarks, links and form-field lists; browse-mode reading order; each Tab stop's announcement. Saved as reviewed snapshots; flags Tab stops announced with no name or no role | 1.3.1, 1.3.2, 4.1.2 |
+| 4. Semantics | `tests/semantics` | Descriptive titles, lang, landmarks, consistent navigation; **meaningful names** (no placeholders, filename alts, or "decorative" alts); visible label in the accessible name; `<marquee>`/`<blink>`; for review: same link text to different places, endless animations, passages in another script without `lang` | 1.1.1, 2.2.2, 2.4.2, 2.4.4, 2.4.6, 2.5.3, 3.1.1, 3.1.2, 3.2.3 |
+| 4b. Screen reader (simulated) | `tests/screen-reader` | What a listener would hear on every page and UI state: headings, landmarks, links and form-field lists; browse-mode reading order; each Tab stop's announcement. Saved as reviewed snapshots; flags Tab stops announced with no name or no role, and headings with no text; for review: skipped heading levels and text outside every landmark | 1.3.1, 1.3.2, 4.1.2 |
 | 5. Patterns | `tests/forms`, `tests/components` | Error identification and association, focus management, modal dialog contract, hover/focus popups | 2.1.1, 3.3.1, 4.1.2, 1.4.13 |
 | 6. Governance | `tests/governance` | Waivers are ticketed, approved, and unexpired | — |
 | — Unit | `tests/unit` | The content heuristics themselves, against known-good and known-bad strings | — |
@@ -216,8 +216,8 @@ certificate checks turned off. A site declares this with
 
 - **Focus visible** proves the element's appearance changes, not that the change has enough contrast (1.4.11 is manual).
 - **Clipped text** detects overflow clipping, not overlapping text.
-- **Reachability** can't see click handlers on non-focusable `div`s.
-- **Content checks** catch obvious junk (placeholders, filenames, "image", "decorative"), not inaccurate descriptions.
+- **Reachability** reads click listeners on non-focusable elements in Chromium only, and can't see handlers delegated to the document root (React, Vue). Those hits are review items.
+- **Content checks** catch obvious junk (placeholders, filenames, "image", "decorative"), not inaccurate descriptions. Language of parts only spots a different *script* (Arabic on an English page), not French on an English page.
 - **The simulated screen reader** reads Chromium's accessibility tree, the one NVDA and JAWS get from Chrome. It shows what the page exposes, not what a particular screen reader does with it: verbosity settings, browse-mode quirks, live-region timing and VoiceOver with Safari (WebKit's tree) still need the manual passes.
 - Automation finds roughly 30–40% of WCAG issues. See `docs/MANUAL-TESTING.md` for the rest.
 

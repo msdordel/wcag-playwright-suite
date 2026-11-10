@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, gotoStable, sc } from '../../src/a11y/fixtures';
 import {
-  tabThrough, unreachableFocusables, hasVisibleFocusIndicator, isEntirelyObscured, type FocusStop,
+  tabThrough, unreachableFocusables, hasVisibleFocusIndicator, isEntirelyObscured, clickOnlyElements, type FocusStop,
 } from '../../src/a11y/keyboard';
 import { PAGES, unsupportedReason } from '../../data/pages';
 
@@ -44,6 +44,15 @@ for (const p of PAGES) {
       expect.soft(obscured, '2.4.11 Focus Not Obscured: focused element entirely hidden').toEqual([]);
       expect.soft(page.url(), '3.2.1 On Focus: focus alone navigated the page').toBe(startUrl);
       expect.soft(popups.length, '3.2.1 On Focus: focus alone opened a window').toBe(0);
+
+      // Review, not fail: both are often wrong but can be fine (a deliberate tabindex order, a
+      // clickable card whose link is also reachable).
+      for (const s of stops.filter((s) => Number(s.tabindex) > 0)) {
+        testInfo.annotations.push({ type: 'needs-manual-review', description: `2.4.3 positive tabindex=${s.tabindex} overrides DOM order: ${describe(s)}` });
+      }
+      for (const el of await clickOnlyElements(page)) {
+        testInfo.annotations.push({ type: 'needs-manual-review', description: `2.1.1 responds to the mouse but can't take keyboard focus: ${el}` });
+      }
 
       // 2.4.3: no tool can judge whether an order is "meaningful". Snapshotting the order
       // means any change shows up as a diff a human must approve (npm run update-tab-order).

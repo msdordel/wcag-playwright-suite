@@ -130,3 +130,124 @@ export function nameFindings(nodes: AxNode[]): Finding[] {
 }
 
 export const formatFinding = (f: Finding) => `${f.role} "${f.name}": ${f.reason}`;
+
+// ---------------------------------------------------------------------------------------------
+// Page-level content checks: label in name (2.5.3), ambiguous links (2.4.4), moving content
+// (2.2.2) and language of parts (3.1.2). The page only collects raw data; the verdicts are pure
+// functions below, so tests/unit can pin them down without a browser.
+
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** 2.5.3: true when the accessible name contains the visible label (case and punctuation ignored). */
+export function labelInName(visible: string, name: string): boolean {
+  const v = norm(visible);
+  return v.length <= 1 || norm(name).includes(v);
+}
+
+const SCRIPTS: [string, RegExp][] = [
+  ['Arabic', /\p{Script=Arabic}/gu], ['Hebrew', /\p{Script=Hebrew}/gu], ['Cyrillic', /\p{Script=Cyrillic}/gu],
+  ['Greek', /\p{Script=Greek}/gu], ['Han', /\p{Script=Han}/gu], ['Hangul', /\p{Script=Hangul}/gu],
+  ['Devanagari', /\p{Script=Devanagari}/gu], ['Thai', /\p{Script=Thai}/gu],
+];
+const NATIVE_SCRIPT: Record<string, string[]> = {
+  ar: ['Arabic'], fa: ['Arabic'], ur: ['Arabic'], he: ['Hebrew'], ru: ['Cyrillic'], uk: ['Cyrillic'], bg: ['Cyrillic'],
+  sr: ['Cyrillic'], el: ['Greek'], zh: ['Han'], ja: ['Han'], ko: ['Hangul', 'Han'], hi: ['Devanagari'], th: ['Thai'],
+};
+
+/**
+ * 3.1.2: the script of a passage that doesn't belong to the page language, or null. Needs six or more
+ * characters, so a single name or symbol doesn't count. Same-script languages (French on an English
+ * page) can't be told apart this way and stay a manual check.
+ */
+export function foreignScript(text: string, pageLang: string): string | null {
+  const native = NATIVE_SCRIPT[pageLang.toLowerCase().split('-')[0]] ?? [];
+  for (const [name, re] of SCRIPTS) {
+    if (native.includes(name)) continue;
+    if ((text.match(re)?.length ?? 0) >= 6) return name;
+  }
+  return null;
+}
+
+interface PageContentData {
+  pageLang: string;
+  labelled: { role: string; visible: string; name: string }[];
+  links: { text: string; href: string }[];
+  marquees: string[];
+  loops: string[];
+  passages: { tag: string; text: string }[];
+}
+
+async function collectPageContent(page: Page): Promise<PageContentData> {
+  return page.evaluate(() => {
+    const visible = (el: Element) => el.checkVisibility();
+    const refs = (el: Element) => (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    const desc = (el: Element) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/)[0] : ''}`;
+
+    const labelled = [...document.querySelectorAll<HTMLElement>('a[href], button, [role=button], [role=link], [role=menuitem], [role=tab], [role=checkbox], [role=radio], [role=switch], input, select, textarea')]
+      .filter((el) => visible(el) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')))
+      .map((el) => {
+        const input = el as HTMLInputElement;
+        const isField = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !/^(submit|button|reset)$/.test(input.type);
+        const shown = isField ? (input.labels?.[0]?.innerText ?? '') : el.innerText || (/^(submit|button|reset)$/.test(input.type) ? input.value : '');
+        return { role: el.getAttribute('role') ?? el.tagName.toLowerCase(), visible: shown.trim(), name: el.hasAttribute('aria-labelledby') ? refs(el) : el.getAttribute('aria-label') ?? '' };
+      });
+
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].filter(visible).map((a) => {
+      const u = new URL(a.href);
+      u.hash = '';
+      u.pathname = u.pathname.replace(/\/index\.(html?|php|aspx?|jsp)$/i, '/'); // same page as its folder
+      return { text: (a.getAttribute('aria-label') || a.innerText || a.querySelector('img')?.alt || '').trim(), href: u.href };
+    });
+
+    const marquees = [...document.querySelectorAll('marquee, blink')].filter(visible).map((e) => `<${e.tagName.toLowerCase()}> "${(e as HTMLElement).innerText.trim().slice(0, 60)}"`);
+    const loops = [...new Set(document.getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations === Infinity)
+      .map((a) => (a.effect as KeyframeEffect).target)
+      .filter((t): t is Element => !!t && visible(t))
+      .map(desc))];
+
+    // Text with no lang of its own (anywhere below <html>), in elements likely to hold another script.
+    const passages: { tag: string; text: string }[] = [];
+    const seen = new Set<Element>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!el || seen.has(el) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName) || !visible(el)) continue;
+      const tagged = el.closest('[lang]');
+      if (tagged && tagged !== document.documentElement) continue;
+      const text = n.textContent ?? '';
+      if ((text.match(/[^\u0000-\u024F\s\p{P}\p{S}\p{N}]/gu)?.length ?? 0) < 6) continue;
+      seen.add(el);
+      passages.push({ tag: el.tagName.toLowerCase(), text: text.trim() });
+    }
+    return { pageLang: document.documentElement.lang || '', labelled, links, marquees, loops, passages };
+  });
+}
+
+/** 2.2.2, 2.4.4, 2.5.3 and 3.1.2 findings for the page as it is rendered now. */
+export async function pageContentFindings(page: Page): Promise<Finding[]> {
+  const d = await collectPageContent(page);
+  const out: Finding[] = [];
+  for (const c of d.labelled) {
+    if (!labelInName(c.visible, c.name)) {
+      out.push({ sc: '2.5.3', severity: 'fail', role: c.role, name: c.visible, reason: `accessible name "${c.name.trim()}" doesn't contain the visible label, so speech-input users can't say what they see` });
+    }
+  }
+  const destinations = new Map<string, Set<string>>();
+  for (const l of d.links) {
+    const key = norm(l.text);
+    if (!key) continue;
+    if (!destinations.has(key)) destinations.set(key, new Set());
+    destinations.get(key)!.add(l.href);
+  }
+  for (const [text, hrefs] of destinations) {
+    if (hrefs.size > 1) out.push({ sc: '2.4.4', severity: 'review', role: 'link', name: text, reason: `same text leads to ${hrefs.size} different destinations; confirm the context tells them apart` });
+  }
+  for (const m of d.marquees) out.push({ sc: '2.2.2', severity: 'fail', role: 'marquee', name: m, reason: 'moving content with no pause, stop or hide control' });
+  for (const l of d.loops) out.push({ sc: '2.2.2', severity: 'review', role: 'animation', name: l, reason: 'animates forever; if it runs over 5s beside other content it needs a pause control or prefers-reduced-motion' });
+  for (const p of d.passages) {
+    const script = foreignScript(p.text, d.pageLang);
+    if (script) out.push({ sc: '3.1.2', severity: 'review', role: p.tag, name: p.text.slice(0, 50), reason: `${script} text on a "${d.pageLang || 'unset'}" page has no lang attribute, so screen readers use the wrong voice (names and loanwords are exempt)` });
+  }
+  return out;
+}

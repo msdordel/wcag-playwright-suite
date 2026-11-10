@@ -6,7 +6,12 @@ export interface FocusStop {
   tag: string;
   role: string | null;
   name: string;
-  /** Viewport-relative rect at the moment of focus. */
+  /** The tabindex attribute, if any. A positive value overrides DOM order (2.4.3). */
+  tabindex: string | null;
+  /**
+   * Viewport-relative rect at the moment of focus. For a zero-size wrapper (a link around a floated
+   * image) this is the box of its visible content, so it isn't mistaken for hidden focus.
+   */
   rect: { x: number; y: number; width: number; height: number };
 }
 
@@ -34,7 +39,16 @@ export async function activeElement(page: Page): Promise<FocusStop | null> {
     const w = window as unknown as { __a11yStopSeq?: number };
     if (!el.dataset.a11yStop) el.dataset.a11yStop = String((w.__a11yStopSeq = (w.__a11yStopSeq ?? 0) + 1));
 
-    const r = el.getBoundingClientRect();
+    const box = (n: Element) => {
+      const r = n.getBoundingClientRect();
+      if (r.width && r.height) return r;
+      const kids = [...n.querySelectorAll('*')].map((c) => c.getBoundingClientRect()).filter((k) => k.width && k.height);
+      if (!kids.length) return r;
+      const x = Math.min(...kids.map((k) => k.left));
+      const y = Math.min(...kids.map((k) => k.top));
+      return { x, y, width: Math.max(...kids.map((k) => k.right)) - x, height: Math.max(...kids.map((k) => k.bottom)) - y };
+    };
+    const r = box(el);
     const name = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || (el as HTMLInputElement).value || '')
       .trim()
       .replace(/\s+/g, ' ')
@@ -44,6 +58,7 @@ export async function activeElement(page: Page): Promise<FocusStop | null> {
       tag: el.tagName.toLowerCase(),
       role: el.getAttribute('role'),
       name,
+      tabindex: el.getAttribute('tabindex'),
       rect: { x: r.x, y: r.y, width: r.width, height: r.height },
     };
   });
@@ -188,8 +203,10 @@ export async function hasVisibleFocusIndicator(page: Page, stop: FocusStop): Pro
 
 /** 2.4.11: true when the focused element is ENTIRELY hidden (sticky headers, cookie banners, off-screen). */
 export async function isEntirelyObscured(page: Page, stop: FocusStop): Promise<boolean> {
-  return page.locator(stopSelector(stop)).evaluate((el) => {
-    const r = el.getBoundingClientRect();
+  return page.locator(stopSelector(stop)).evaluate((el, rect) => {
+    const own = el.getBoundingClientRect();
+    // A zero-size wrapper is judged by its visible content's box, recorded when it took focus.
+    const r = own.width && own.height ? own : { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
     if (r.width === 0 || r.height === 0) return true;
     const samples = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]];
     return samples.every(([fx, fy]) => {
@@ -199,5 +216,46 @@ export async function isEntirelyObscured(page: Page, stop: FocusStop): Promise<b
       const hit = document.elementFromPoint(x, y);
       return !!hit && hit !== el && !el.contains(hit) && !hit.contains(el);
     });
-  });
+  }, stop.rect);
+}
+
+/**
+ * 2.1.1 signal: elements with click or mouse listeners that can never take keyboard focus, such as a
+ * <span onclick> or a clickable icon. It reads real listeners through the DevTools protocol, so
+ * addEventListener handlers count, which makes it Chromium-only ([] elsewhere). Wrappers around a
+ * focusable control are skipped. Handlers delegated to the document root (React, Vue) can't be seen,
+ * and some hits duplicate an accessible control nearby, so results are for manual review.
+ */
+export async function clickOnlyElements(page: Page, limit = 150): Promise<string[]> {
+  if (page.context().browser()?.browserType().name() !== 'chromium') return [];
+  const count = await page.evaluate((limit) => {
+    const focusable = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"], label, option';
+    let n = 0;
+    for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+      if (n >= limit) break;
+      if (el.matches(focusable) || el.closest('a[href], button, label, summary') || el.querySelector(focusable) || !el.checkVisibility()) continue;
+      const pointer = getComputedStyle(el).cursor === 'pointer' && getComputedStyle(el.parentElement ?? el).cursor !== 'pointer';
+      if (el.hasAttribute('onclick') || el.hasAttribute('onmousedown') || pointer) el.dataset.a11yClick = String(n++);
+    }
+    return n;
+  }, limit);
+  if (!count) return [];
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-a11y-click]' });
+    const hits: string[] = [];
+    for (const nodeId of nodeIds) {
+      const { object } = await cdp.send('DOM.resolveNode', { nodeId });
+      const { listeners } = await cdp.send('DOMDebugger.getEventListeners', { objectId: object.objectId! });
+      const types = [...new Set(listeners.map((l) => l.type).filter((t) => /^(click|mousedown|mouseup|pointerdown|pointerup|dblclick)$/.test(t)))];
+      if (!types.length) continue;
+      const { outerHTML } = await cdp.send('DOM.getOuterHTML', { nodeId });
+      hits.push(`${outerHTML.replace(/ data-a11y-click="\d+"/, '').replace(/\s+/g, ' ').slice(0, 120)} (listens for ${types.join(', ')})`);
+    }
+    return hits;
+  } finally {
+    await page.evaluate(() => document.querySelectorAll('[data-a11y-click]').forEach((e) => e.removeAttribute('data-a11y-click')));
+    await cdp.detach();
+  }
 }

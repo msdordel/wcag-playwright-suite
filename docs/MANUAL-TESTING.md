@@ -33,12 +33,11 @@ reader shows, such as verbosity, browse-mode behaviour, live-region timing and V
 | 1.4.5 | No images of text (except logos) |
 | 1.4.11 | UI component boundaries and states, focus indicators, and icons reach 3:1 |
 | 2.1.4 | Single-character shortcuts can be turned off or remapped |
-| 2.2.1 / 2.2.2 | Session timeouts warn and can be extended; carousels/animations can be paused |
+| 2.2.1 | Session timeouts warn and can be extended |
 | 2.3.1 | No content flashes more than 3 times per second |
 | 2.4.5 | At least two ways to find each page (nav, search, sitemap) |
 | 2.4.6 | Headings and labels are *descriptive*, not just present |
 | 2.5.1 / 2.5.2 / 2.5.4 / 2.5.7 | Gesture, pointer-up, motion, and drag interactions have single-pointer alternatives |
-| 3.1.2 | Foreign-language passages have `lang` |
 | 3.2.2 / 3.2.4 | Changing inputs doesn't trigger unexpected context changes; same function is labelled the same |
 | 3.3.4 | Legal/financial/data submissions are reversible, checked, or confirmed |
 | 3.3.7 | Info entered earlier in a flow is auto-filled or selectable |
@@ -52,6 +51,9 @@ reader shows, such as verbosity, browse-mode behaviour, live-region timing and V
 - **2.4.4** link text makes sense in context
 - **4.1.2** custom widgets announce role, state, and changes correctly in each screen reader
 - **4.1.3** status messages are actually *spoken* (live region timing varies by AT)
+- **2.2.2** carousels, auto-updating content and animations can be paused (automation only flags `<marquee>`/`<blink>` and endless CSS animations)
+- **3.1.2** passages in another language have `lang` (automation only spots a different script, e.g. Arabic on an English page)
+- **2.5.3** voice-control users can activate controls by saying their visible label (automation checks `aria-label` overrides only)
 
 ## Recording results
 

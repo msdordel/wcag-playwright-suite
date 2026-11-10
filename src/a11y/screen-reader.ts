@@ -232,6 +232,43 @@ export function quickNav(root: SrNode): QuickNav {
 }
 
 /** The whole transcript as text, for snapshots, attachments and read-aloud. */
+export interface TreeFinding {
+  sc: string;
+  severity: 'fail' | 'review';
+  reason: string;
+  items: string[];
+}
+
+/**
+ * Structural findings from the tree: headings announced with no text (fail); skipped heading levels,
+ * content headings before the h1, and text outside every landmark (review: often wrong, sometimes fine).
+ */
+export function treeFindings(root: SrNode): TreeFinding[] {
+  const headings: { level: number; name: string }[] = [];
+  const orphans: string[] = [];
+  const walk = (n: SrNode, inLandmark: boolean) => {
+    const here = inLandmark || (!!LANDMARKS[n.role] && (n.role !== 'region' || !!n.name)) || n.role === 'dialog' || n.role === 'alertdialog';
+    if (n.role === 'heading') headings.push({ level: Number(n.props.level) || 0, name: n.name });
+    if (n.role === 'StaticText' && !here && n.name.trim()) orphans.push(n.name.trim());
+    if (n.role === 'link' && !here && /skip|jump/i.test(n.name)) return; // skip links sit outside landmarks by design
+    n.children.forEach((c) => walk(c, here));
+  };
+  walk(root, false);
+
+  const out: TreeFinding[] = [];
+  const empty = headings.filter((h) => !h.name.trim()).map((h) => `heading level ${h.level}`);
+  if (empty.length) out.push({ sc: '1.3.1', severity: 'fail', reason: 'heading announced with no text', items: empty });
+  const skips: string[] = [];
+  headings.forEach((h, i) => {
+    const prev = headings[i - 1];
+    if (prev && h.level > prev.level + 1) skips.push(`h${prev.level} "${prev.name.slice(0, 40)}" → h${h.level} "${h.name.slice(0, 40)}"`);
+  });
+  if (headings[0] && headings[0].level > 1 && headings.some((h) => h.level === 1)) skips.unshift(`h${headings[0].level} "${headings[0].name.slice(0, 40)}" comes before the h1`);
+  if (skips.length) out.push({ sc: '1.3.1', severity: 'review', reason: 'heading levels skip or content headings precede the h1; confirm the outline still matches the content', items: skips });
+  if (orphans.length) out.push({ sc: '1.3.1', severity: 'review', reason: `${orphans.length} text run(s) outside every landmark; users navigating by landmark miss them`, items: orphans.slice(0, 8).map((t) => `"${t.slice(0, 60)}"`) });
+  return out;
+}
+
 export function transcript(title: string, root: SrNode, tabStops?: string[]): string {
   const nav = quickNav(root);
   const section = (heading: string, items: string[], style: 'bullets' | 'numbers' | 'plain' = 'bullets') => [

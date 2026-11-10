@@ -1,6 +1,6 @@
 import { test, expect, gotoStable, sc } from '../../src/a11y/fixtures';
 import { tabThrough } from '../../src/a11y/keyboard';
-import { accessibilityTree, announce, focusedNode, openScreenReader, transcript } from '../../src/a11y/screen-reader';
+import { accessibilityTree, announce, focusedNode, openScreenReader, transcript, treeFindings } from '../../src/a11y/screen-reader';
 import { PAGES } from '../../data/pages';
 
 /**
@@ -17,7 +17,7 @@ for (const p of PAGES) {
   const states = [{ name: 'default state', setup: async () => {} }, ...(p.states ?? [])];
 
   for (const [i, state] of states.entries()) {
-    test(`screen reader: ${p.name} – ${state.name}`, sc('1.3.2', '4.1.2'), async ({ page }, testInfo) => {
+    test(`screen reader: ${p.name} – ${state.name}`, sc('1.3.1', '1.3.2', '4.1.2'), async ({ page }, testInfo) => {
       await gotoStable(page, p.path);
       await state.setup(page);
       const cdp = await openScreenReader(page);
@@ -46,6 +46,10 @@ for (const p of PAGES) {
       const text = transcript(await page.title(), tree, tabStops);
       await testInfo.attach('screen-reader-transcript.txt', { body: text, contentType: 'text/plain' });
 
+      for (const f of treeFindings(tree)) {
+        if (f.severity === 'fail') expect.soft(f.items, `${f.sc} Info and Relationships: ${f.reason}`).toEqual([]);
+        else testInfo.annotations.push({ type: 'needs-manual-review', description: `${f.sc} ${f.reason}: ${f.items.join('; ')}` });
+      }
       expect.soft(roleless, '4.1.2 Name, Role, Value: Tab stops a screen reader announces without a role').toEqual([]);
       expect.soft(nameless, '4.1.2 Name, Role, Value: Tab stops a screen reader announces without a name').toEqual([]);
       expect
