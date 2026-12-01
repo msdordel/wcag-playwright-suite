@@ -81,5 +81,19 @@ test.describe('screen-reader tree findings', () => {
     const f = treeFindings(page(node('link', 'Skip to main content', {}, [node('StaticText', 'Skip to main content')]), node('StaticText', 'Orphan text')));
     expect(f.map((x) => x.items)).toEqual([['"Orphan text"']]);
   });
+  test('a heading that wraps a labelled list is for review', () => {
+    const chart = node('list', '6 month average yumminess breakdown', {}, [node('listitem', '50 average in nov')]);
+    const h = node('heading', '6 month average yumminess breakdown YUMMINESS 45 avg', { level: 2 }, [node('generic', '', {}, [chart]), node('StaticText', 'YUMMINESS')]);
+    const f = treeFindings(page(node('main', '', {}, [node('heading', 'Dashboard', { level: 1 }), h])));
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe('review');
+    expect(f[0].items[0]).toContain('contains list "6 month average yumminess breakdown"');
+  });
+  test('a live-region heading is for review', () => {
+    const f = treeFindings(page(node('main', '', {}, [node('heading', 'Total 45', { level: 1, live: 'polite' }, [node('StaticText', 'Total 45')])])));
+    expect(f[0].items[0]).toContain('is a live region (polite)');
+  });
+  test('a heading with an icon and text is not flagged', () =>
+    expect(treeFindings(page(node('main', '', {}, [node('heading', 'Cart', { level: 1 }, [node('image', 'cart'), node('StaticText', 'Cart')])])))).toEqual([]));
 });
 

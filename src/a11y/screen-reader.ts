@@ -266,6 +266,36 @@ export function treeFindings(root: SrNode): TreeFinding[] {
   if (headings[0] && headings[0].level > 1 && headings.some((h) => h.level === 1)) skips.unshift(`h${headings[0].level} "${headings[0].name.slice(0, 40)}" comes before the h1`);
   if (skips.length) out.push({ sc: '1.3.1', severity: 'review', reason: 'heading levels skip or content headings precede the h1; confirm the outline still matches the content', items: skips });
   if (orphans.length) out.push({ sc: '1.3.1', severity: 'review', reason: `${orphans.length} text run(s) outside every landmark; users navigating by landmark miss them`, items: orphans.slice(0, 8).map((t) => `"${t.slice(0, 60)}"`) });
+  const complex = complexHeadings(root);
+  if (complex.length) out.push({ sc: '1.3.1', severity: 'review', reason: 'heading holds structured content or is a live region; screen readers announce it differently (VoiceOver reads the parts, NVDA/JAWS the computed name), so confirm each one hears the heading as intended', items: complex });
+  return out;
+}
+
+/** Roles that are block structure, not heading text: HTML does not allow them inside h1–h6. */
+const STRUCTURE_IN_HEADING = new Set(['list', 'listitem', 'table', 'grid', 'row', 'cell', 'tree', 'listbox', 'figure', 'form', 'dialog']);
+
+/**
+ * Headings whose spoken text depends on the screen reader. Chromium computes the name from all
+ * descendants, including a nested list's aria-label; VoiceOver instead reads the parts and skips
+ * container labels (seen on Broken Workshop: "6 month average yumminess breakdown" was not spoken).
+ * A live region heading can also be re-announced, chart and all, whenever its content changes.
+ */
+export function complexHeadings(root: SrNode): string[] {
+  const out: string[] = [];
+  const structures = (n: SrNode): SrNode[] =>
+    n.children.flatMap((c) => (STRUCTURE_IN_HEADING.has(c.role) ? [c] : structures(c)));
+  const walk = (n: SrNode) => {
+    if (n.role === 'heading') {
+      const why: string[] = [];
+      const inner = structures(n);
+      if (inner.length) why.push(`contains ${inner.slice(0, 2).map((s) => (s.name ? `${s.role} "${s.name.slice(0, 40)}"` : s.role)).join(', ')}`);
+      if (n.props.live && n.props.live !== 'off') why.push(`is a live region (${n.props.live})`);
+      if (why.length) out.push(`h${Number(n.props.level) || '?'} "${n.name.slice(0, 50)}" ${why.join(' and ')}`);
+      return;
+    }
+    n.children.forEach(walk);
+  };
+  walk(root);
   return out;
 }
 
