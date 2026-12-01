@@ -11,6 +11,9 @@ const INTERACTION_TESTS = /tests\/(keyboard|components|forms)\//;
 
 export default defineConfig({
   testDir: './tests',
+  // Real screen readers run only via playwright.sr.config.ts (npm run test:voiceover):
+  // VoiceOver takes over the keyboard, so it must never start in a normal run.
+  testIgnore: '**/real-screen-reader/**',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // A flaky a11y test is a finding to investigate, not noise to retry away.
