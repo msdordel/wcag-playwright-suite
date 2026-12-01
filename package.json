@@ -16,10 +16,13 @@
     "typecheck": "tsc --noEmit",
     "test:screen-reader": "playwright test tests/screen-reader",
     "update-transcripts": "playwright test tests/screen-reader --update-snapshots",
-    "read-aloud": "node scripts/read-aloud.mjs"
+    "read-aloud": "node scripts/read-aloud.mjs",
+    "test:voiceover": "playwright test -c playwright.sr.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.0",
+    "@guidepup/guidepup": "^0.40.0",
+    "@guidepup/playwright": "^0.21.0",
     "@playwright/test": "^1.50.0",
     "@types/node": "^22.0.0",
     "axe-core": "^4.10.0",
