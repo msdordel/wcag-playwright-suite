@@ -49,6 +49,28 @@ A full run takes about 90 seconds on a laptop.
 Set `WCAG_TARGET` to `2.0-AA`, `2.1-AA`, or `2.2-AA` (default) to change which axe rules gate the build
 and which criteria the coverage report lists.
 
+### Docker and EC2
+
+The `Dockerfile` runs the suite headless on Linux, the same environment as CI, with all three browsers included:
+
+```bash
+docker build -t wcag-suite .
+mkdir -p playwright-report reports
+docker run --rm --ipc=host -e SITES=workshop \
+  -v "$PWD/playwright-report:/suite/playwright-report" \
+  -v "$PWD/reports:/suite/reports" \
+  wcag-suite                       # add Playwright args after the image, e.g. --grep @critical
+```
+
+The base image tag (`PLAYWRIGHT_VERSION` in the Dockerfile) must match `@playwright/test` in `package-lock.json`.
+After upgrading Playwright, update it or pass `--build-arg PLAYWRIGHT_VERSION=<version>`.
+
+To prepare a fresh EC2 instance, copy `scripts/ec2-setup.sh` to it (or paste it into user data) and run it.
+The default mode installs Docker and builds the image, and works on Ubuntu, Debian and Amazon Linux 2023.
+`--native` installs Node 22 and the browsers on the host instead (Ubuntu or Debian only).
+Use at least 8 GB of RAM (t3.large or larger): with 4 workers and three browsers, smaller instances crash browsers.
+The real VoiceOver test (`npm run test:voiceover`) needs macOS and does not run on Linux. The simulated screen-reader tests do.
+
 ---
 
 ## Viewing results
