@@ -3,22 +3,30 @@
 #
 #   ./ec2-setup.sh            # Docker (default): Ubuntu, Debian or Amazon Linux 2023
 #   ./ec2-setup.sh --native   # Node 22 + Playwright browsers on the host: Ubuntu or Debian only
+#   RUNNER_TOKEN=... ./ec2-setup.sh --runner
+#                             # --native, plus a GitHub Actions self-hosted runner service
 #
 # Environment overrides:
-#   REPO_URL    repository to clone (default: the public GitHub repo)
-#   SUITE_DIR   where to clone it   (default: ~/wcag-playwright-suite)
-#   REPO_REF    branch or tag to check out (default: main)
+#   REPO_URL       repository to clone (default: the public GitHub repo)
+#   SUITE_DIR      where to clone it   (default: ~/wcag-playwright-suite)
+#   REPO_REF       branch or tag to check out (default: main)
+#   RUNNER_TOKEN   --runner only, required: a registration token (valid 1 hour). From your laptop:
+#                  gh api -X POST repos/msdordel/wcag-playwright-suite/actions/runners/registration-token -q .token
+#   RUNNER_LABELS  --runner only: extra labels (default: a11y), which the workflow's A11Y_RUNNER variable names
+#   RUNNER_NAME    --runner only: name shown in GitHub (default: the hostname)
 #
-# Safe to re-run: it updates the existing checkout and rebuilds.
-# Works as EC2 user data too (runs as root, clones into /root).
+# Safe to re-run: it updates the existing checkout and rebuilds; an already registered runner is kept.
+# --docker and --native work as EC2 user data (runs as root, clones into /root).
+# --runner must run as a normal user (e.g. ubuntu): the Actions runner refuses to run as root.
 set -euo pipefail
 
 MODE="docker"
 case "${1:-}" in
   ""|--docker) MODE="docker" ;;
   --native) MODE="native" ;;
-  -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
-  *) echo "Unknown option: $1 (use --docker or --native)" >&2; exit 2 ;;
+  --runner) MODE="runner" ;;
+  -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+  *) echo "Unknown option: $1 (use --docker, --native or --runner)" >&2; exit 2 ;;
 esac
 
 REPO_URL="${REPO_URL:-https://github.com/msdordel/wcag-playwright-suite.git}"
@@ -36,10 +44,22 @@ case "$ID" in
   *) echo "Unsupported OS: $ID. Use Ubuntu, Debian or Amazon Linux 2023." >&2; exit 1 ;;
 esac
 
-if [ "$MODE" = "native" ] && [ "$PKG" != "apt" ]; then
-  echo "--native needs Ubuntu or Debian: 'playwright install --with-deps' cannot install browser" >&2
-  echo "libraries on $PRETTY_NAME. Run without --native to use Docker instead." >&2
+if [ "$MODE" != "docker" ] && [ "$PKG" != "apt" ]; then
+  echo "--$MODE needs Ubuntu or Debian: 'playwright install --with-deps' cannot install browser" >&2
+  echo "libraries on $PRETTY_NAME. Use an Ubuntu AMI, or run without options to use Docker." >&2
   exit 1
+fi
+
+if [ "$MODE" = "runner" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    echo "--runner must run as a normal user (e.g. ubuntu), not root: the Actions runner refuses root." >&2
+    exit 1
+  fi
+  if [ -z "${RUNNER_TOKEN:-}" ] && [ ! -f "$HOME/actions-runner/.runner" ]; then
+    echo "--runner needs RUNNER_TOKEN. Create one from your laptop (valid 1 hour):" >&2
+    echo "  gh api -X POST repos/msdordel/wcag-playwright-suite/actions/runners/registration-token -q .token" >&2
+    exit 1
+  fi
 fi
 
 pkg_install() {
@@ -109,6 +129,46 @@ Done. Run the suite:
   cd $SUITE_DIR
   CI=1 SITES=workshop,dream npx playwright test
 EOF
+fi
+
+if [ "$MODE" = "runner" ]; then
+  RUNNER_DIR="$HOME/actions-runner"
+  if [ -f "$RUNNER_DIR/.runner" ]; then
+    echo "==> Runner already registered in $RUNNER_DIR; leaving it as is"
+  else
+    case "$(uname -m)" in
+      x86_64) RUNNER_ARCH="x64" ;;
+      aarch64|arm64) RUNNER_ARCH="arm64" ;;
+      *) echo "Unsupported CPU: $(uname -m)" >&2; exit 1 ;;
+    esac
+    RUNNER_VERSION="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest \
+      | sed -n 's/.*"tag_name": "v\([^"]*\)".*/\1/p')"
+    echo "==> Installing GitHub Actions runner $RUNNER_VERSION ($RUNNER_ARCH) in $RUNNER_DIR"
+    mkdir -p "$RUNNER_DIR"
+    curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VERSION}.tar.gz" \
+      | tar -xz -C "$RUNNER_DIR"
+    cd "$RUNNER_DIR"
+    $SUDO ./bin/installdependencies.sh
+    ./config.sh --unattended --replace \
+      --url "${REPO_URL%.git}" \
+      --token "$RUNNER_TOKEN" \
+      --name "${RUNNER_NAME:-$(hostname)}" \
+      --labels "${RUNNER_LABELS:-a11y}"
+    $SUDO ./svc.sh install "$USER"
+    $SUDO ./svc.sh start
+  fi
+
+  cat <<EOF
+
+The runner is a system service and starts on boot. Point the workflow at it once, from your laptop:
+
+  gh variable set A11Y_RUNNER --body ${RUNNER_LABELS:-a11y} -R msdordel/wcag-playwright-suite
+
+From then on, manual runs, pull requests from this repo and the weekly schedule use this instance.
+Pull requests from forks always stay on GitHub-hosted runners.
+To switch back: gh variable delete A11Y_RUNNER -R msdordel/wcag-playwright-suite
+EOF
+  exit 0
 fi
 
 cat <<EOF

@@ -8,20 +8,31 @@ on:
       sites:
         description: Comma-separated site ids (workshop, dream, mars, computech). Empty runs all.
         default: ''
+      runner:
+        description: Runner label for this run (e.g. a11y for the EC2 runner). Empty uses the A11Y_RUNNER variable, else GitHub-hosted.
+        default: ''
   pull_request:
   schedule:
     - cron: '0 6 * * 1' # weekly full run picks up drift and expired waivers
 
 jobs:
   a11y:
-    runs-on: ubuntu-latest # run WebKit keyboard tests on Linux, not macOS
+    # Linux either way, so WebKit keyboard tests behave as intended.
+    # Set the A11Y_RUNNER repo variable (e.g. a11y) to use a self-hosted runner from scripts/ec2-setup.sh --runner.
+    # Pull requests from forks always run GitHub-hosted: this repo is public, and a fork's code
+    # must never run on our own machine.
+    runs-on: >-
+      ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)
+          && 'ubuntu-latest'
+          || inputs.runner || vars.A11Y_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps
+      # A self-hosted runner already has the system libraries (ec2-setup.sh installs them), so it skips the sudo step.
+      - run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }}
       - run: npm run typecheck
       - run: npx playwright test
         env:

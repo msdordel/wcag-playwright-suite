@@ -71,6 +71,28 @@ The default mode installs Docker and builds the image, and works on Ubuntu, Debi
 Use at least 8 GB of RAM (t3.large or larger): with 4 workers and three browsers, smaller instances crash browsers.
 The real VoiceOver test (`npm run test:voiceover`) needs macOS and does not run on Linux. The simulated screen-reader tests do.
 
+#### Running CI on your own EC2 instance
+
+Use this when the job must run inside your network, for example against a staging site behind a VPN or an IP allowlist.
+On an Ubuntu instance, logged in as `ubuntu` (not root):
+
+```bash
+# On your laptop: a registration token, valid for 1 hour
+gh api -X POST repos/msdordel/wcag-playwright-suite/actions/runners/registration-token -q .token
+
+# On the instance
+RUNNER_TOKEN=<token> ./ec2-setup.sh --runner
+
+# On your laptop: send the workflow to it
+gh variable set A11Y_RUNNER --body a11y -R msdordel/wcag-playwright-suite
+```
+
+`--runner` does everything `--native` does, then installs the GitHub Actions runner as a service with the label `a11y`
+(change it with `RUNNER_LABELS`). The workflow runs on `vars.A11Y_RUNNER` when it is set, and on `ubuntu-latest` otherwise.
+A manual run can choose a runner with the `runner` input. Pull requests from forks always run on GitHub-hosted runners,
+so code from outside the repo never runs on your instance. Delete the variable to switch back.
+The job summary and the `a11y-evidence` artifact are the same on both runners.
+
 ---
 
 ## Viewing results
