@@ -83,6 +83,7 @@ export class WebDriverError extends Error {}
 
 const DRIVER_START_TIMEOUT = 90_000;
 const SESSION_ATTEMPTS = 3;
+const DRIVER_ATTEMPTS = 5;
 
 export class SafariSession {
   private constructor(
@@ -92,28 +93,7 @@ export class SafariSession {
 
   /** Starts safaridriver and opens Safari on the simulator. */
   static async start(sim: Simulator): Promise<SafariSession> {
-    const port = await freePort();
-    const driver = spawn('safaridriver', ['--port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    driver.stderr?.on('data', (d) => (stderr += d));
-    const root = `http://127.0.0.1:${port}`;
-
-    // safaridriver can take tens of seconds to listen the first time it runs on a machine.
-    const started = Date.now();
-    for (;;) {
-      try {
-        if ((await fetch(`${root}/status`)).ok) break;
-      } catch {
-        if (driver.exitCode !== null) {
-          throw new WebDriverError(`safaridriver exited${stderr ? `: ${stderr.trim()}` : ''}. Run once: sudo safaridriver --enable`);
-        }
-        if (Date.now() - started > DRIVER_START_TIMEOUT) {
-          driver.kill();
-          throw new WebDriverError(`safaridriver was not listening after ${DRIVER_START_TIMEOUT / 1000}s${stderr ? `: ${stderr.trim()}` : ''}`);
-        }
-        await new Promise((r) => setTimeout(r, 500));
-      }
-    }
+    const { driver, root } = await launchDriver();
 
     // Connecting to Safari on a simulator that has just booted can time out; later attempts succeed.
     let created: { sessionId: string } | undefined;
@@ -131,7 +111,7 @@ export class SafariSession {
         });
       } catch (e) {
         if (attempt >= SESSION_ATTEMPTS || !/session not created/.test(String(e))) {
-          driver.kill();
+          await stopDriver(driver);
           throw e;
         }
       }
@@ -172,10 +152,52 @@ export class SafariSession {
     return Buffer.from(await this.send<string>('GET', '/screenshot'), 'base64');
   }
 
+  /** Ends the session and waits for safaridriver to exit, so the next worker can start its own. */
   async close() {
     await this.send('DELETE', '').catch(() => {});
-    this.driver.kill();
+    await stopDriver(this.driver);
   }
+}
+
+/**
+ * Starts safaridriver and waits until it listens. Only one safaridriver can run at a time: if the
+ * previous worker's copy is still shutting down, the new one exits at once, so that is retried.
+ */
+async function launchDriver(): Promise<{ driver: ChildProcess; root: string }> {
+  for (let attempt = 1; ; attempt++) {
+    const port = await freePort();
+    const driver = spawn('safaridriver', ['--port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    driver.stderr?.on('data', (d) => (stderr += d));
+    const root = `http://127.0.0.1:${port}`;
+
+    // safaridriver can take tens of seconds to listen the first time it runs on a machine.
+    const started = Date.now();
+    for (;;) {
+      try {
+        if ((await fetch(`${root}/status`)).ok) return { driver, root };
+      } catch {
+        if (driver.exitCode !== null) break;
+        if (Date.now() - started > DRIVER_START_TIMEOUT) {
+          await stopDriver(driver);
+          throw new WebDriverError(`safaridriver was not listening after ${DRIVER_START_TIMEOUT / 1000}s${stderr ? `: ${stderr.trim()}` : ''}`);
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    if (attempt >= DRIVER_ATTEMPTS) {
+      throw new WebDriverError(`safaridriver exited ${attempt} times${stderr ? `: ${stderr.trim()}` : ''}. If it never starts, run once: sudo safaridriver --enable`);
+    }
+    await new Promise((r) => setTimeout(r, 3_000));
+  }
+}
+
+/** Stops safaridriver and waits (up to 10s) until it has exited. */
+async function stopDriver(driver: ChildProcess) {
+  if (driver.exitCode !== null || driver.signalCode !== null) return;
+  const exited = new Promise((r) => driver.once('exit', r));
+  driver.kill();
+  await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
 }
 
 async function command<T>(method: string, url: string, body?: unknown): Promise<T> {
