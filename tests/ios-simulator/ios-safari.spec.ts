@@ -34,7 +34,8 @@ const test = base.extend<{ safari: SafariSession }, { simulator: Simulator; sess
       await use(session);
       await session.close();
     },
-    { scope: 'worker', timeout: 3 * 60_000 },
+    // Up to 90s for safaridriver to listen, plus up to 3 session attempts of ~2 min each on a cold simulator.
+    { scope: 'worker', timeout: 9 * 60_000 },
   ],
   // Per test: record which device ran it, and keep a screenshot of the page as evidence.
   safari: async ({ session, simulator }, use, testInfo) => {

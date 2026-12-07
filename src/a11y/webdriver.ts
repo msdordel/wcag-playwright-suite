@@ -59,9 +59,14 @@ export function pickSimulator(wanted = process.env.IOS_DEVICE): Simulator {
   return { udid: match.udid, name: match.name, runtime: match.runtime.replace(/.*SimRuntime\./, '') };
 }
 
-/** Boots the simulator (if needed) and waits until it has finished booting. */
+/**
+ * Boots the simulator (if needed), waits until it has finished booting, then opens Safari once.
+ * On a fresh simulator Safari's first launch is slow enough to time out safaridriver's session
+ * request, so it is warmed up here, outside that timeout.
+ */
 export function bootSimulator(sim: Simulator) {
   simctl('bootstatus', sim.udid, '-b');
+  simctl('launch', sim.udid, 'com.apple.mobilesafari');
 }
 
 async function freePort(): Promise<number> {
@@ -75,6 +80,9 @@ async function freePort(): Promise<number> {
 }
 
 export class WebDriverError extends Error {}
+
+const DRIVER_START_TIMEOUT = 90_000;
+const SESSION_ATTEMPTS = 3;
 
 export class SafariSession {
   private constructor(
@@ -90,32 +98,44 @@ export class SafariSession {
     driver.stderr?.on('data', (d) => (stderr += d));
     const root = `http://127.0.0.1:${port}`;
 
-    // safaridriver takes a moment to listen.
-    for (let i = 0; ; i++) {
+    // safaridriver can take tens of seconds to listen the first time it runs on a machine.
+    const started = Date.now();
+    for (;;) {
       try {
         if ((await fetch(`${root}/status`)).ok) break;
       } catch {
-        if (driver.exitCode !== null || i > 50) {
-          driver.kill();
-          throw new WebDriverError(`safaridriver did not start${stderr ? `: ${stderr.trim()}` : ''}. Run once: sudo safaridriver --enable`);
+        if (driver.exitCode !== null) {
+          throw new WebDriverError(`safaridriver exited${stderr ? `: ${stderr.trim()}` : ''}. Run once: sudo safaridriver --enable`);
         }
-        await new Promise((r) => setTimeout(r, 200));
+        if (Date.now() - started > DRIVER_START_TIMEOUT) {
+          driver.kill();
+          throw new WebDriverError(`safaridriver was not listening after ${DRIVER_START_TIMEOUT / 1000}s${stderr ? `: ${stderr.trim()}` : ''}`);
+        }
+        await new Promise((r) => setTimeout(r, 500));
       }
     }
 
-    const created = await command<{ sessionId: string }>('POST', `${root}/session`, {
-      capabilities: {
-        alwaysMatch: {
-          browserName: 'safari',
-          platformName: 'iOS',
-          'safari:useSimulator': true,
-          'safari:deviceUDID': sim.udid,
-        },
-      },
-    }).catch((e) => {
-      driver.kill();
-      throw e;
-    });
+    // Connecting to Safari on a simulator that has just booted can time out; later attempts succeed.
+    let created: { sessionId: string } | undefined;
+    for (let attempt = 1; !created; attempt++) {
+      try {
+        created = await command<{ sessionId: string }>('POST', `${root}/session`, {
+          capabilities: {
+            alwaysMatch: {
+              browserName: 'safari',
+              platformName: 'iOS',
+              'safari:useSimulator': true,
+              'safari:deviceUDID': sim.udid,
+            },
+          },
+        });
+      } catch (e) {
+        if (attempt >= SESSION_ATTEMPTS || !/session not created/.test(String(e))) {
+          driver.kill();
+          throw e;
+        }
+      }
+    }
     const session = new SafariSession(driver, `${root}/session/${created.sessionId}`);
     // Page loads on a cold simulator and axe on a large page can be slow.
     await session.send('POST', '/timeouts', { pageLoad: 60_000, script: 60_000 });
