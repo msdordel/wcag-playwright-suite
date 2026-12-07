@@ -4,3 +4,4 @@ playwright-report/
 reports/
 .env
 playwright-report-sr/
+playwright-report-ios/

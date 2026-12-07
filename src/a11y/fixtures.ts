@@ -81,7 +81,7 @@ export async function gotoStable(page: Page, path: string) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-function formatViolations(label: string, violations: Result[]): string {
+export function formatViolations(label: string, violations: Result[]): string {
   if (!violations.length) return '';
   const lines = violations.map((v) => {
     const wcag = v.tags.filter((t) => /^wcag\d{3,}$/.test(t)).map((t) => t.replace(/^wcag(\d)(\d)(\d+)$/, '$1.$2.$3'));

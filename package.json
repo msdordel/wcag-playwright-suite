@@ -18,7 +18,8 @@
     "test:screen-reader": "playwright test tests/screen-reader",
     "update-transcripts": "playwright test tests/screen-reader --update-snapshots",
     "read-aloud": "node scripts/read-aloud.mjs",
-    "test:voiceover": "playwright test -c playwright.sr.config.ts"
+    "test:voiceover": "playwright test -c playwright.sr.config.ts",
+    "test:ios-simulator": "playwright test -c playwright.ios.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.0",

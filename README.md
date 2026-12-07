@@ -46,6 +46,7 @@ A full run takes about 90 seconds on a laptop.
 | `npm run read-aloud -- dream-home` | Hear a page's transcript through macOS speech (add `headings`, `links`, `tab`… for one list; `--print` to print it) |
 | `npm run typecheck` | TypeScript check |
 | `npm run test:touch` | Touch-device checks only, in the emulated iPhone and iPad projects |
+| `npm run test:ios-simulator` | Real Safari on an iOS Simulator (macOS with Xcode only; see below) |
 
 Set `WCAG_TARGET` to `2.0-AA`, `2.1-AA`, or `2.2-AA` (default) to change which axe rules gate the build
 and which criteria the coverage report lists.
@@ -64,7 +65,26 @@ viewport, touch input, user agent and `<meta name="viewport">` handling. They ch
 | 2.5.8 | axe `target-size` on the touch layout, which often has different controls from the desktop one |
 
 This is emulation, not iOS Safari, and it runs on Linux CI like the rest of the suite. Confirm findings on a real
-device or in the iOS Simulator, and test VoiceOver for iOS by hand: the Simulator has no VoiceOver.
+device or in the iOS Simulator (next section), and test VoiceOver for iOS by hand: the Simulator has no VoiceOver.
+
+### iOS Safari in the Simulator
+
+`tests/ios-simulator` runs Apple's own Safari on an iOS Simulator, through `safaridriver` (Playwright can't drive iOS Safari).
+It has its own config, `playwright.ios.config.ts`, and never runs in a normal `npm test`. For every page it runs
+axe, and checks pinch zoom (1.4.4), reflow at the device width (1.4.10) and 200% text (1.4.4). Each test keeps a
+screenshot from the simulator. Rotation can't be driven through `safaridriver`, so the emulated projects cover 1.3.4.
+
+On a Mac, once:
+
+1. Install Xcode from the App Store, open it once, and add an iOS runtime (Xcode › Settings › Components).
+2. `sudo xcode-select -s /Applications/Xcode.app`
+3. `sudo safaridriver --enable`
+
+Then `npm run test:ios-simulator`. Results go to `playwright-report-ios/` and `reports/ios/`.
+The first iPhone on the newest iOS runtime is used. Pick another with `IOS_DEVICE="iPhone 16"` (a name or UDID).
+
+In CI, `.github/workflows/ios-simulator.yml` runs it on a GitHub-hosted Mac, which has Xcode and simulators already:
+weekly, or from the Actions tab with optional `sites` and `device` inputs. The evidence is uploaded as `ios-safari-evidence`.
 
 ### Docker and EC2
 

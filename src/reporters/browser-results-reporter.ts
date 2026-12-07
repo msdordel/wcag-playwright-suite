@@ -20,6 +20,7 @@ const BROWSER_NAMES: Record<string, string> = {
   webkit: 'WebKit (Safari)',
   iphone: 'iPhone 15 (WebKit, emulated)',
   ipad: 'iPad Pro 11 (WebKit, emulated)',
+  'ios-safari': 'iOS Safari (Simulator)',
 };
 const ICON: Record<Status, string> = { passed: '✅ Pass', failed: '❌ Fail', flaky: '⚠️ Flaky', skipped: '⏭ Skip' };
 const OTHER = 'Site-independent';

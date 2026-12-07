@@ -1,0 +1,49 @@
+name: iOS Safari (Simulator)
+
+# Real Safari on an iOS Simulator through safaridriver (playwright.ios.config.ts).
+# Runs on GitHub's macOS runners, which come with Xcode and iOS simulators.
+# Like the main workflow, it is EXPECTED TO FAIL against the intentionally inaccessible demo sites.
+on:
+  workflow_dispatch:
+    inputs:
+      sites:
+        description: Comma-separated site ids (workshop, dream, mars, computech). Empty runs all.
+        default: ''
+      device:
+        description: Simulator name, e.g. "iPhone 16". Empty picks the first iPhone on the newest iOS.
+        default: ''
+  schedule:
+    - cron: '0 7 * * 1' # weekly, an hour after the main run
+
+jobs:
+  ios-safari:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci # no Playwright browsers needed: Safari comes from the simulator
+      - run: npm run typecheck
+      - name: Show Xcode and iOS runtimes
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes iOS
+      - name: Allow safaridriver to automate Safari
+        run: sudo safaridriver --enable
+      - run: npm run test:ios-simulator
+        env:
+          SITES: ${{ inputs.sites || vars.A11Y_SITES }}
+          IOS_DEVICE: ${{ inputs.device }}
+          WCAG_TARGET: 2.2-AA
+      - name: Publish results to job summary
+        if: always()
+        run: cat reports/ios/browser-results.md reports/ios/wcag-coverage.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-safari-evidence
+          path: |
+            playwright-report-ios/
+            reports/ios/
+          retention-days: 90

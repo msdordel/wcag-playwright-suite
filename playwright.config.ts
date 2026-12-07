@@ -12,14 +12,15 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const INTERACTION_TESTS = /tests\/(keyboard|components|forms)\//;
 const TOUCH_TESTS = /tests\/mobile\//;
-// Real screen readers run only via playwright.sr.config.ts (npm run test:voiceover):
-// VoiceOver takes over the keyboard, so it must never start in a normal run.
-const REAL_SCREEN_READER = '**/real-screen-reader/**';
+// Never part of a normal run, each has its own config:
+//  - real screen readers: playwright.sr.config.ts (npm run test:voiceover). VoiceOver takes over the keyboard.
+//  - iOS Simulator: playwright.ios.config.ts (npm run test:ios-simulator). Needs macOS with Xcode.
+const SEPARATE_RUNS = ['**/real-screen-reader/**', '**/ios-simulator/**'];
 
 export default defineConfig({
   testDir: './tests',
   // A project's own testIgnore REPLACES this one, so any project that sets testIgnore must repeat it.
-  testIgnore: REAL_SCREEN_READER,
+  testIgnore: SEPARATE_RUNS,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // A flaky a11y test is a finding to investigate, not noise to retry away.
@@ -41,7 +42,7 @@ export default defineConfig({
     reducedMotion: 'reduce',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: [REAL_SCREEN_READER, TOUCH_TESTS] },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: [...SEPARATE_RUNS, TOUCH_TESTS] },
     { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: INTERACTION_TESTS },
     { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: INTERACTION_TESTS },
     { name: 'iphone', use: { ...devices['iPhone 15'] }, testMatch: TOUCH_TESTS },
