@@ -45,9 +45,26 @@ A full run takes about 90 seconds on a laptop.
 | `npm run update-transcripts` | Re-baseline transcripts **after a human has reviewed the diff** |
 | `npm run read-aloud -- dream-home` | Hear a page's transcript through macOS speech (add `headings`, `links`, `tab`… for one list; `--print` to print it) |
 | `npm run typecheck` | TypeScript check |
+| `npm run test:touch` | Touch-device checks only, in the emulated iPhone and iPad projects |
 
 Set `WCAG_TARGET` to `2.0-AA`, `2.1-AA`, or `2.2-AA` (default) to change which axe rules gate the build
 and which criteria the coverage report lists.
+
+### Touch devices (iPhone, iPad)
+
+The `iphone` (iPhone 15) and `ipad` (iPad Pro 11) projects run `tests/mobile` in WebKit with each device's
+viewport, touch input, user agent and `<meta name="viewport">` handling. They check what changes on a phone or tablet layout:
+
+| SC | Check |
+|---|---|
+| 1.4.4 | `<meta name="viewport">` does not stop pinch zoom (`user-scalable=no`, `maximum-scale` below 2) |
+| 1.4.10 | No horizontal scrolling at the device width |
+| 1.4.4 | Text enlarged to 200% is not clipped at the device width |
+| 1.3.4 | The page still works with the device rotated |
+| 2.5.8 | axe `target-size` on the touch layout, which often has different controls from the desktop one |
+
+This is emulation, not iOS Safari, and it runs on Linux CI like the rest of the suite. Confirm findings on a real
+device or in the iOS Simulator, and test VoiceOver for iOS by hand: the Simulator has no VoiceOver.
 
 ### Docker and EC2
 

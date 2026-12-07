@@ -18,6 +18,8 @@ const BROWSER_NAMES: Record<string, string> = {
   chromium: 'Chromium (Chrome, Edge)',
   firefox: 'Firefox',
   webkit: 'WebKit (Safari)',
+  iphone: 'iPhone 15 (WebKit, emulated)',
+  ipad: 'iPad Pro 11 (WebKit, emulated)',
 };
 const ICON: Record<Status, string> = { passed: '✅ Pass', failed: '❌ Fail', flaky: '⚠️ Flaky', skipped: '⏭ Skip' };
 const OTHER = 'Site-independent';
@@ -27,7 +29,8 @@ const ERRORS = 'Test errors (timeouts, crashes): not accessibility findings';
 const COVERAGE_NOTE =
   'Firefox and WebKit run only the keyboard, form and dialog tests, because those behave differently by engine. ' +
   'axe, zoom/reflow, structure and content checks inspect the page itself and give the same answer in every engine, so they run once, in Chromium. ' +
-  "Screen-reader transcripts read Chromium's accessibility tree, so they run in Chromium only.";
+  "Screen-reader transcripts read Chromium's accessibility tree, so they run in Chromium only. " +
+  'iPhone and iPad run only the touch-device checks (zoom, reflow, text size, rotation, tap targets), in emulated WebKit.';
 const RATE_NOTE = 'Compare pass rates only for tests that ran in both browsers.';
 
 const empty = (): Counts => ({ passed: 0, failed: 0, flaky: 0, skipped: 0 });

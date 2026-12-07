@@ -9,6 +9,7 @@
     "test:axe": "playwright test tests/automated",
     "test:keyboard": "playwright test tests/keyboard tests/components",
     "test:adaptation": "playwright test tests/adaptation",
+    "test:touch": "playwright test --project=iphone --project=ipad",
     "test:sc": "playwright test --grep",
     "test:critical": "playwright test --grep @critical",
     "update-tab-order": "playwright test tests/keyboard --update-snapshots",

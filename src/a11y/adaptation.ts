@@ -26,6 +26,35 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
 }
 
 /**
+ * 1.4.4 on touch devices: reasons the page's <meta name="viewport"> stops users zooming to 200%.
+ * (iOS Safari ignores user-scalable=no by default since iOS 10, but other mobile browsers and
+ * in-app web views honour it.)
+ */
+export async function zoomBlockers(page: Page): Promise<string[]> {
+  const contents = await page.locator('meta[name="viewport" i]').evaluateAll((metas) =>
+    metas.map((m) => m.getAttribute('content') ?? ''),
+  );
+  return contents.flatMap(parseZoomBlockers);
+}
+
+/** Pure parser for zoomBlockers, exported for unit tests. */
+export function parseZoomBlockers(content: string): string[] {
+  const props = new Map(
+    content
+      .split(/[,;]/)
+      .map((part) => part.split('=').map((s) => s.trim().toLowerCase()))
+      .filter(([key]) => key)
+      .map(([key, value = '']) => [key, value] as const),
+  );
+  const problems: string[] = [];
+  const scalable = props.get('user-scalable');
+  if (scalable === 'no' || scalable === '0') problems.push(`user-scalable=${scalable} disables zoom`);
+  const max = Number.parseFloat(props.get('maximum-scale') ?? '');
+  if (Number.isFinite(max) && max < 2) problems.push(`maximum-scale=${props.get('maximum-scale')} limits zoom below 200%`);
+  return problems;
+}
+
+/**
  * 1.4.4 / 1.4.12: elements whose text is cut off by overflow:hidden/clip.
  * This heuristic does not catch overlapping text; check that in manual review.
  */

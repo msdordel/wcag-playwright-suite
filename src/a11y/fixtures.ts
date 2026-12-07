@@ -21,6 +21,8 @@ export interface ScanOptions {
   /** Restrict the scan to a region, e.g. an open dialog. */
   include?: string[];
   exclude?: string[];
+  /** Run only these axe rules instead of every rule for the WCAG target, e.g. ['target-size']. */
+  rules?: string[];
   /** Used in attachment names; defaults to the URL path. */
   label?: string;
 }
@@ -33,7 +35,8 @@ type A11yFixtures = {
 export const test = base.extend<A11yFixtures>({
   axe: async ({ page }, use, testInfo) => {
     await use(async (opts = {}) => {
-      let builder = new AxeBuilder({ page }).withTags(axeTags());
+      let builder = new AxeBuilder({ page });
+      builder = opts.rules ? builder.withRules(opts.rules) : builder.withTags(axeTags());
       for (const s of opts.include ?? []) builder = builder.include(s);
       for (const s of [...GLOBAL_EXCLUDES, ...(opts.exclude ?? [])]) builder = builder.exclude(s);
 
