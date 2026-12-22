@@ -1,6 +1,6 @@
 import { test, expect, gotoStable, sc } from '../../src/a11y/fixtures';
 import { PAGES, unsupportedReason } from '../../data/pages';
-import { tabKey } from '../../src/a11y/keyboard';
+import { resetFocusToStart, tabKey } from '../../src/a11y/keyboard';
 
 /**
  * 2.4.1 Bypass Blocks. WCAG also accepts landmarks and headings, which axe checks.
@@ -11,6 +11,8 @@ for (const p of PAGES) {
     const unsupported = unsupportedReason(p, browserName);
     test.skip(!!unsupported, unsupported);
     await gotoStable(page, p.path);
+    // Start from the top even if the page autofocuses a field, as a keyboard user arriving at the page would.
+    await resetFocusToStart(page);
     await page.keyboard.press(tabKey(page));
 
     const skip = page.locator(':focus');

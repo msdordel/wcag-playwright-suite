@@ -64,6 +64,30 @@ export async function activeElement(page: Page): Promise<FocusStop | null> {
   });
 }
 
+const SEGMENT_TAB_LIMIT = 6;
+
+/** Date and time inputs that Chromium tabs through part by part (month, day, year…). */
+async function isSegmentedInput(page: Page, stop: FocusStop): Promise<boolean> {
+  return page.locator(stopSelector(stop)).evaluate((el) => /^(date|time|datetime-local|month|week)$/.test((el as HTMLInputElement).type)).catch(() => false);
+}
+
+/**
+ * Put the sequential-focus starting point at the top of the document. blur() alone is not enough:
+ * Chromium keeps the starting point on the element that had focus, so on a page with an autofocused
+ * field the next Tab would skip everything before that field.
+ */
+export async function resetFocusToStart(page: Page) {
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const marker = document.createElement('span');
+    marker.tabIndex = -1;
+    document.body.prepend(marker);
+    marker.focus();
+    marker.blur();
+    marker.remove();
+  });
+}
+
 export interface TraversalResult {
   stops: FocusStop[];
   /** Focus cycled within a subset of stops and could not leave (2.1.2 failure). */
@@ -83,10 +107,11 @@ export async function tabThrough(
   page: Page,
   { max = 300, onStop }: { max?: number; onStop?: (stop: FocusStop) => Promise<void> } = {},
 ): Promise<TraversalResult> {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await resetFocusToStart(page);
   const stops: FocusStop[] = [];
   const seen = new Set<string>();
   let tabsInsideFrame = 0;
+  let tabsInsideField = 0;
 
   for (let i = 0; i < max; i++) {
     await page.keyboard.press(tabKey(page));
@@ -99,6 +124,10 @@ export async function tabThrough(
     // Keep tabbing until focus comes back out; it's a trap only if it never does.
     if (stop.tag === 'iframe' && stop.id === stops.at(-1)?.id && tabsInsideFrame++ < IFRAME_TAB_LIMIT) continue;
     tabsInsideFrame = 0;
+    // Chromium tabs through the month/day/year parts of a date or time input; the page sees the same input
+    // each time. Keep tabbing until focus leaves it; that is not a trap.
+    if (stop.tag === 'input' && stop.id === stops.at(-1)?.id && (await isSegmentedInput(page, stop)) && tabsInsideField++ < SEGMENT_TAB_LIMIT) continue;
+    tabsInsideField = 0;
     if (seen.has(stop.id)) {
       // Headless Firefox has no browser UI to tab into, so focus stays on the last element.
       // That counts as the end of the page only when nothing tabbable follows it in the DOM.

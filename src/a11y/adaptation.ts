@@ -71,6 +71,14 @@ export function parseZoomBlockers(content: string): string[] {
 export function clippedTextInPage(): string[] {
   return [...document.body.querySelectorAll<HTMLElement>('*')]
     .filter((el) => el.checkVisibility() && el.innerText?.trim())
+    // Visually hidden text (sr-only / visually-hidden: a 1px box clipped to nothing) is clipped on purpose,
+    // e.g. a skip link until it takes focus. Its focused state is checked by the keyboard layer.
+    .filter((el) => {
+      const cs = getComputedStyle(el);
+      const tiny = el.offsetWidth <= 1 && el.offsetHeight <= 1;
+      const clippedAway = cs.clip === 'rect(0px, 0px, 0px, 0px)' || /inset\(50%\)/.test(cs.clipPath);
+      return !(tiny && (clippedAway || cs.position === 'absolute'));
+    })
     .filter((el) => {
       const cs = getComputedStyle(el);
       const hidesX = /hidden|clip/.test(cs.overflowX);

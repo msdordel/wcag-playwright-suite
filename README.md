@@ -276,6 +276,11 @@ known engine quirks:
   focus-visible check ignores outline properties unless an outline is actually drawn.
 - While focus is inside an iframe, the parent page only sees the `<iframe>`. Traversal keeps tabbing until
   focus comes back out, and reports a trap only if it doesn't.
+- Chromium keeps the Tab starting point on an element after `blur()`, so on a page that autofocuses a field
+  the next Tab skips everything before it. Traversal and the skip-link test reset the starting point to the
+  top of the document first (`resetFocusToStart`).
+- Chromium tabs through the month, day and year parts of a date or time input, and the page sees the same
+  input each time. Traversal keeps tabbing until focus leaves the input instead of reporting a trap.
 
 CompuTech's server sends the wrong intermediate TLS certificate. Chromium, and WebKit on macOS, fetch
 the right one; Playwright's Firefox (`SEC_ERROR_UNKNOWN_ISSUER`) and WebKit on Linux ("Unacceptable TLS
@@ -296,7 +301,7 @@ certificate checks turned off. A site declares this with
 ## Known limits
 
 - **Focus visible** proves the element's appearance changes, not that the change has enough contrast (1.4.11 is manual).
-- **Clipped text** detects overflow clipping, not overlapping text.
+- **Clipped text** detects overflow clipping, not overlapping text. Visually hidden text (`sr-only`, a 1px clipped box) is clipped on purpose and ignored.
 - **Reachability** reads click listeners on non-focusable elements in Chromium only, and can't see handlers delegated to the document root (React, Vue). Those hits are review items.
 - **Content checks** catch obvious junk (placeholders, filenames, "image", "decorative"), not inaccurate descriptions. Language of parts only spots a different *script* (Arabic on an English page), not French on an English page.
 - **The simulated screen reader** reads Chromium's accessibility tree, the one NVDA and JAWS get from Chrome. It shows what the page exposes, not what a particular screen reader does with it: verbosity settings, browse-mode quirks, live-region timing and VoiceOver with Safari (WebKit's tree) still need the manual passes.
