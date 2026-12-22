@@ -281,6 +281,9 @@ known engine quirks:
   top of the document first (`resetFocusToStart`).
 - Chromium tabs through the month, day and year parts of a date or time input, and the page sees the same
   input each time. Traversal keeps tabbing until focus leaves the input instead of reporting a trap.
+- A field inside a styled box (a message box with buttons around the text area) often shows focus on the
+  box with `:focus-within`, beyond the screenshot padding around the field. The focus-visible check also
+  compares the styles of the field's three nearest ancestors.
 
 CompuTech's server sends the wrong intermediate TLS certificate. Chromium, and WebKit on macOS, fetch
 the right one; Playwright's Firefox (`SEC_ERROR_UNKNOWN_ISSUER`) and WebKit on Linux ("Unacceptable TLS

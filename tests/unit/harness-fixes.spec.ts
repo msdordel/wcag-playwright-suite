@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { clippedText } from '../../src/a11y/adaptation';
-import { tabThrough } from '../../src/a11y/keyboard';
+import { activeElement, hasVisibleFocusIndicator, tabThrough } from '../../src/a11y/keyboard';
 
 /**
  * Regression tests for harness false positives found while porting the suite to a real app.
@@ -53,5 +53,33 @@ test.describe('keyboard traversal (2.1.1 / 2.1.2)', () => {
     expect(trappedAt).toBeNull();
     // Each date input is one stop however many parts it has, and focus moves on to the button.
     expect(stops.map((s) => s.tag)).toEqual(['input', 'input', 'button']);
+  });
+});
+
+test.describe('focus indicator (2.4.7)', () => {
+  const box = (focusWithin: string) => `
+    <style>
+      .box { display: flex; align-items: center; gap: 24px; width: 600px; padding: 16px; border: 1px solid #2f6fb0; border-radius: 16px; }
+      .box:focus-within { ${focusWithin} }
+      textarea { flex: 1; border: 0; outline: none; resize: none; background: transparent; }
+    </style>
+    <div class="box"><button>Attach</button><div><textarea aria-label="Message"></textarea></div><button>Send</button></div>`;
+
+  async function focusField(page: import('@playwright/test').Page) {
+    await page.getByRole('button', { name: 'Attach' }).focus();
+    await page.keyboard.press('Tab');
+    const stop = await activeElement(page);
+    expect(stop?.tag).toBe('textarea');
+    return stop!;
+  }
+
+  test('counts a ring drawn on a containing box with :focus-within', async ({ page }) => {
+    await page.setContent(box('outline: 2px solid #2f6fb0; outline-offset: 2px;'));
+    expect(await hasVisibleFocusIndicator(page, await focusField(page))).toBe(true);
+  });
+
+  test('still fails a field with no indicator anywhere', async ({ page }) => {
+    await page.setContent(box(''));
+    expect(await hasVisibleFocusIndicator(page, await focusField(page))).toBe(false);
   });
 });

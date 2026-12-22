@@ -184,6 +184,9 @@ const INDICATOR_PROPS = [
   'color', 'text-decoration-line',
 ];
 
+/** Ancestors checked for a :focus-within indicator. Kept small: a change far up the tree is rarely visible near the element. */
+const FOCUS_WITHIN_LEVELS = 3;
+
 /**
  * 2.4.7: is there a visible difference between the focused and unfocused element?
  * Compares computed styles first, then falls back to a pixel comparison of the padded region,
@@ -196,11 +199,18 @@ export async function hasVisibleFocusIndicator(page: Page, stop: FocusStop): Pro
 
   // With outline-style none, outline width/color/offset draw nothing. Chromium's UA :focus-visible
   // style still changes outline-offset, which would pass a page that removed its focus ring.
-  const styles = () => el.evaluate((n, props) => {
-    const cs = getComputedStyle(n);
-    const noOutline = cs.outlineStyle === 'none';
-    return props.map((p) => (noOutline && p.startsWith('outline-') ? 'none' : cs.getPropertyValue(p))).join('|');
-  }, INDICATOR_PROPS);
+  // The element and its nearest ancestors: a field inside a styled box (a search or message box with
+  // buttons around the text area) often draws its ring on the box with :focus-within, farther out than
+  // the screenshot padding below reaches.
+  const styles = () => el.evaluate((n, { props, levels }) => {
+    const out: string[] = [];
+    for (let node: Element | null = n, i = 0; node && i <= levels; node = node.parentElement, i++) {
+      const cs = getComputedStyle(node);
+      const noOutline = cs.outlineStyle === 'none';
+      out.push(props.map((p) => (noOutline && p.startsWith('outline-') ? 'none' : cs.getPropertyValue(p))).join('|'));
+    }
+    return out.join('||');
+  }, { props: INDICATOR_PROPS, levels: FOCUS_WITHIN_LEVELS });
   // Padded element box, intersected with the viewport. Off-screen elements (2.4.11's concern)
   // leave nothing to screenshot, so only their computed styles are compared.
   const pad = 8;
